@@ -2,6 +2,7 @@ import os
 import re
 import numpy as np
 import pandas as pd
+import torch
 from pathlib import Path
 from datetime import datetime
 from kilosort import run_kilosort
@@ -65,6 +66,52 @@ def get_file_paths(directory: str = '', extension: str = '', keyword: str = '', 
     # Sort paths using natural sorting
     paths = sorted(paths, key=natural_sort_key)
     print(f'Found {len(paths)} {keyword}.{extension} files')
+    if print_paths:
+            show_paths(paths, print_n)
+    return paths
+
+def get_dir_paths(directory: str = '', keyword: str = '', session_type: str = '', keyword_exact=False, keyword_bool=False, not_keyword='', print_paths=False, print_n=np.inf) -> list:
+    """
+    Get all directories matching keyword in a directory and its subdirectories.
+    Same matching behavior as get_file_paths, but for directories rather than files.
+
+    Parameters:
+    -----------
+    directory : str
+        Directory to search in
+    keyword : str
+        Keyword to match in directory name
+    session_type : str
+        Session type prefix to filter by (e.g., 'm' for mouse sessions)
+    keyword_exact : bool
+        If True, keyword must match directory name exactly
+    keyword_bool : bool
+        If True, apply not_keyword filter
+    not_keyword : str
+        Keyword to exclude from results
+    print_paths : bool
+        If True, print found paths
+    print_n : int
+        Number of paths to print (if print_paths=True)
+
+    Returns:
+    --------
+    list
+        List of Path objects matching the criteria, sorted naturally
+    """
+    if keyword_bool:
+        if keyword_exact:
+            paths = [f for f in Path(directory).glob(f'**/{session_type}*/{keyword}') if f.is_dir() and not_keyword not in str(f)]
+        else:
+            paths = [f for f in Path(directory).glob(f'**/{session_type}*/*') if f.is_dir() and keyword in f.name and not_keyword not in str(f)]
+    else:
+        if keyword_exact:
+            paths = [f for f in Path(directory).glob(f'**/{session_type}*/{keyword}') if f.is_dir()]
+        else:
+            paths = [f for f in Path(directory).glob(f'**/{session_type}*/*') if f.is_dir() and keyword in f.name]
+    # Sort paths using natural sorting
+    paths = sorted(paths, key=natural_sort_key)
+    print(f'Found {len(paths)} {keyword} directories')
     if print_paths:
             show_paths(paths, print_n)
     return paths
@@ -206,8 +253,8 @@ def get_ids_from_path(data_paths, part=3):
 
     for data_path in data_paths:
         open_ephys_savedir = data_path.parts[part] # Open Ephys save path is in index 3 of full path
-        session_id = open_ephys_savedir.split('_')[0]  # Session ID is before the first underscore
-        mouse_id = open_ephys_savedir.split('_')[-1]  # Mouse ID is after the last underscore
+        mouse_id = open_ephys_savedir.split('_')[1]  # Mouse ID is before the first underscore
+        session_id = open_ephys_savedir.split('_')[-1]  # Session ID is after the last underscore
         session_ids.append(session_id)
         mouse_ids.append(mouse_id)
 
@@ -861,6 +908,7 @@ def kilosort(data_path: str, results_path: str, probe_path: str = 'probe_maps/8_
                 do_CAR= False,
                 results_dir=results_path,
                 data_dtype = 'int16',
+                device=torch.device('cuda'),
                 #verbose_console=True,
                 #verbose_log=True
                 )

@@ -3,11 +3,11 @@ import subprocess
 import os
 from pathlib import Path
 
-base_path = 'd:/data'
-experiment = 'clickbait-odor-alpha'
+base_path = 'D:/data/'
+experiment = 'cbm-odor'
 
-model_path = f"d:/code/clickbait-sleap/clickbait-motivate-sparse-v2/models/n=1057"
-bonsai_video_paths = get_file_paths(f'{base_path}/{experiment}', 'avi', '', print_paths=True, print_n=5)
+model_path = f"D:/code/clickbait-sleap/clickbait-motivate-sparse-v2/models/n=1057"
+bonsai_video_paths = get_file_paths(f'{base_path}/{experiment}', 'avi', '', print_paths=True, print_n=np.inf)
 
 def run_sleap():
     sleap_command = 'sleap-nn track'
