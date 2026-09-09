@@ -8,6 +8,7 @@ Open Ephys recording start - directly comparable to reward_state.npy/
 iti_state.npy/lfp.npy/etc. sample indices, since those are 1kHz-decimated).
 """
 import sys
+import time
 from pathlib import Path
 
 import matplotlib
@@ -53,7 +54,17 @@ def plot_gap_aligned(aligned_df, ephys_reward, name, out_dir):
     ax.legend()
     ax.grid(True, alpha=0.3)
     out_path = out_dir / f"{name.replace('/', '-')}_reward_aligned.png"
-    fig.savefig(out_path, dpi=110)
+    # Batch-writing 113 files back-to-back occasionally hits a transient
+    # WinError 22 (antivirus/OneDrive briefly holding the file) - retry
+    # rather than fail the whole session over a write race.
+    for attempt in range(3):
+        try:
+            fig.savefig(out_path, dpi=110)
+            break
+        except OSError:
+            if attempt == 2:
+                raise
+            time.sleep(1)
     plt.close(fig)
     return out_path
 

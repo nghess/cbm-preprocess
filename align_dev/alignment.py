@@ -86,16 +86,12 @@ def load_reward_iti_bool(pre_dir):
     that region is unreliable on the Bonsai/video side too (see module
     docstring), so it's on the caller to trim unreliable edges (e.g. the
     first/last ~10% of the session) rather than trust a single anchor point.
-
-    Accepts already-boolean arrays too (skips thresholding, still inverts and
-    debounces) so older sessions that haven't been resaved as voltage still
-    work.
     """
     reward_raw = np.load(pre_dir / 'reward_state.npy')
     iti_raw = np.load(pre_dir / 'iti_state.npy')
 
-    reward_bool = ~reward_raw if reward_raw.dtype == bool else reward_raw < VOLTAGE_THRESHOLD
-    iti_bool = ~iti_raw if iti_raw.dtype == bool else iti_raw < VOLTAGE_THRESHOLD
+    reward_bool = reward_raw < VOLTAGE_THRESHOLD
+    iti_bool = iti_raw < VOLTAGE_THRESHOLD
 
     reward_bool = debounce_bool(reward_bool, DEBOUNCE_MS)
     iti_bool = debounce_bool(iti_bool, DEBOUNCE_MS)
@@ -162,14 +158,22 @@ def _robust_mode_offset(diffs, window_ms=2000):
     sliding-window mode instead picks out the single densest cluster of
     diffs, which is robust as long as it's the largest cluster, even when
     it's a minority of all points.
+
+    O(n) two-pointer scan over the sorted array, not the O(n^2) "filter from
+    every point" this started as - that was fine for the ~150-point
+    reward/iti case it was written for, but _index_shift_offset (below)
+    calls this ~30 times per match_transitions() call, including on the
+    ~80k-point camera-frame-vs-TTL case, where O(n^2) never finishes.
     """
     diffs = np.sort(np.asarray(diffs, dtype=float))
-    best_count, best_window = 0, diffs
-    for d in diffs:
-        window = diffs[(diffs >= d) & (diffs < d + window_ms)]
-        if len(window) > best_count:
-            best_count, best_window = len(window), window
-    return np.median(best_window)
+    n = len(diffs)
+    left, best_count, best_l, best_r = 0, 1, 0, 1
+    for right in range(n):
+        while diffs[right] - diffs[left] >= window_ms:
+            left += 1
+        if right - left + 1 > best_count:
+            best_count, best_l, best_r = right - left + 1, left, right + 1
+    return np.median(diffs[best_l:best_r])
 
 
 def _index_shift_offset(bonsai_times, ephys_times, max_shift=15):
