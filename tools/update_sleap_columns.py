@@ -7,7 +7,7 @@ timestamp_ms from the ephys alignment, ...) is left untouched; the old SLEAP
 block (frame_idx + <node>_x/<node>_y) is dropped and the new one appended.
 
 Inputs per session, under {root}/bonsai/{mouse_id}/{session_id}/:
-    <stem>.slp.csv   (written by x_sleap_csv.ipynb / sleap_batch.sh)
+    <stem>.slp.csv   (written by sleap_batch.sh or exploratory/x_sleap_csv.ipynb)
 
 Targets per session (each that exists is updated):
     {root}/bonsai/{mouse_id}/{session_id}/events.csv   (from 5_process_events)
@@ -19,9 +19,9 @@ are matched on frame_idx (exact). Otherwise falls back to the same rule as
 first len(sleap) - len(events) SLEAP rows are dropped.
 
 Examples:
-    python update_sleap_columns.py e:/cbm-odor --dry-run
-    python update_sleap_columns.py e:/cbm-odor
-    python update_sleap_columns.py e:/cbm-odor --mice 9000 9002 --sessions o2 x1
+    python tools/update_sleap_columns.py e:/cbm-odor --dry-run
+    python tools/update_sleap_columns.py e:/cbm-odor
+    python tools/update_sleap_columns.py e:/cbm-odor --mice 9000 9002 --sessions o2 x1
 """
 
 import argparse

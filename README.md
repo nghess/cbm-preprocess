@@ -57,18 +57,19 @@ Conda paths, resource requests and concurrency limits are set in the `CONFIGURAT
 - **`utils_behavior.py`** is a lightweight subset of `utils.py` for behavior-only work.
 - **`probe-maps/`** contains the Kilosort probe geometry JSONs and `make_probe.ipynb`, which generates them.
 
-`file-utils/` and `bash-scripts/python-scripts/` keep their own copies of the utilities (`utils.py` and `batch_utils.py`). These can drift from the top-level `utils.py`.
+`tools/` and `bash-scripts/python-scripts/` keep their own copies of the utilities (`utils.py` and `batch_utils.py`). These can drift from the top-level `utils.py`.
 
-## File utilities
+## Tools
 
-`file-utils/` contains one-off maintenance tools:
+`tools/` contains one-off maintenance tools:
 
 - `file_mover.ipynb` copies or moves outputs between drives and directory trees.
 - `file_cleanup.ipynb` finds and deletes stray files and record-node directories. **It deletes files**, so check the printed paths before running the delete cells.
 - `tsv2csv.ipynb` converts Kilosort `cluster_info.tsv` files to CSV.
 - `fix_trial_counts.py` regenerates `*_trialsFixed.csv`, recomputing trial numbers from ITI transitions because the raw `eventsA.csv` undercounts trials.
+- `update_sleap_columns.py` replaces the SLEAP columns in existing `events.csv` files after re-tracking, leaving all other columns alone. Run it from the repo root: `python tools/update_sleap_columns.py e:/cbm-odor --dry-run`.
 
-## Exploratory notebooks (`x_*`)
+## Exploratory notebooks (`exploratory/`)
 
 These are work in progress and not part of the main pipeline.
 
