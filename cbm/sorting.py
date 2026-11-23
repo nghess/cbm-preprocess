@@ -49,6 +49,12 @@ def kilosort(data_path: str, results_path: str, probe_path: str = 'probe_maps/8_
     # Multiplier for min/max thresholds. Values outside these ranges will be set to zero. Only applies if clean_outliers = True.
     clip_mult = 3
 
+    # Original stem (e.g. 'ob_mua'), used to name the temp binary below --
+    # not a hardcoded 'temp.bin' -- so two regions from the same session
+    # (ob_mua.bin/hc_mua.bin sitting in the same source directory) can't
+    # collide when their array tasks run concurrently on separate GPU nodes.
+    orig_stem = data_path.stem
+
     # Handle numpy files by temporarily converting to .bin format
     if data_path.suffix == '.npy':
         # Load .npy file and save as binary
@@ -64,17 +70,45 @@ def kilosort(data_path: str, results_path: str, probe_path: str = 'probe_maps/8_
             data = clip_outliers_with_window(data, clip_mult)
 
         data = data.reshape(-1, order = 'F')
-        temp_bin_path = data_path.parent / 'temp.bin'
+        temp_bin_path = data_path.parent / f'{orig_stem}_temp.bin'
         data.tofile(temp_bin_path)
         print(f"Created temporary binary file: {temp_bin_path}")
 
-        # Create temporary binary file in data parent directory
-        data_path = data_path.parent / 'temp.bin'
+        # Point data_path at the temporary binary file
+        data_path = temp_bin_path
 
-    else:
-        data = np.load(data_path)
+    elif data_path.suffix == '.bin':
+        # Raw .bin inputs (e.g. hc_mua.bin/ob_mua.bin) are written channel-major
+        # -- each channel's full timeseries contiguous -- since that's the
+        # natural on-disk order of a plain .tofile() on a C-contiguous
+        # (channels, samples) array. Kilosort expects the opposite: sample-
+        # major, channel-interleaved (the SpikeGLX/OpenEphys .dat convention).
+        # Reshaping recovers the (channels, samples) array as originally
+        # written; transposing before the write flips it to the interleaved
+        # layout Kilosort actually reads. Still a temp-file write (the reorder
+        # requires touching every byte either way), just without the .npy
+        # round trip. n_chan_bin (from the caller's settings dict) takes
+        # precedence over num_channels since it's the value actually driving
+        # Kilosort's own read of the reordered file.
+        n_chan = settings.get('n_chan_bin', num_channels)
+        data = np.fromfile(data_path, dtype=np.int16).reshape((n_chan, -1))
+        print(f"{data_path.parent}")
+        print(f"Data import shape:{data.shape}")
+        data_min = data.min()
+        data_max = data.max()
+        data_std = data.std()
+
         if clean_outliers:
             data = clip_outliers_with_window(data, clip_mult)
+
+        temp_bin_path = data_path.parent / f'{orig_stem}_temp.bin'
+        np.ascontiguousarray(data.T).tofile(temp_bin_path)
+        print(f"Created temporary binary file: {temp_bin_path}")
+
+        data_path = temp_bin_path
+
+    else:
+        raise ValueError(f"kilosort() expects a .npy or .bin data_path, got: {data_path.suffix!r}")
 
     # Create results directory if it doesn't exist
     results_path.mkdir(parents=True, exist_ok=True)
@@ -82,14 +116,20 @@ def kilosort(data_path: str, results_path: str, probe_path: str = 'probe_maps/8_
     # Define Kilosort4 settings for the current run
 
     settings = settings  #{'data_dir': data_path.parent, 'n_chan_bin': num_channels, 'Th_universal': 10, 'Th_learned': 9, 'nblocks': 0, 'drift_smoothing': [0, 0, 0], 'dminx': 20, 'artifact_threshold': np.inf, 'batch_size': 60000}
-    settings['data_dir'] = Path(data_path).parent
+    settings['data_dir'] = data_path.parent
 
     # Run Kilosort 4
     try:
+        # filename is passed explicitly rather than relying on Kilosort's own
+        # find_binary(data_dir=...) autodiscovery: that directory can contain
+        # other .bin files (the raw ob_mua.bin/hc_mua.bin, or a sibling
+        # region's temp file running concurrently), and find_binary has no way
+        # to know which one this task actually wants.
         ops, st, clu, tF, Wall, similar_templates, is_ref, est_contam_rate, kept_spikes = \
             run_kilosort(
                 settings=settings,
                 probe_name=Path.cwd() / probe_path,
+                filename=data_path,
                 save_preprocessed_copy=save_preprocessed,
                 do_CAR= False,
                 results_dir=results_path,
@@ -100,9 +140,8 @@ def kilosort(data_path: str, results_path: str, probe_path: str = 'probe_maps/8_
                 )
 
         # Delete temporary binary file from drive if it exists
-        temp_bin_path = data_path.parent / 'temp.bin'
-        if temp_bin_path.exists():
-            temp_bin_path.unlink()
+        if data_path.exists():
+            data_path.unlink()
 
         # Write to 'good' units summary
         unit_summary(data_path, results_path, data_min, data_max, data_std, clip_mult, error=False)

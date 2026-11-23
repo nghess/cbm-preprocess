@@ -11,7 +11,7 @@ Each notebook starts by setting `root_path`, `experiment` and `session_type`. Pa
 ├── open-ephys/<mouse>/<session>/.../continuous.dat, sync_messages.txt   # raw ephys
 ├── bonsai/<mouse>/<session>/                                            # video (.avi), eventsA/eventsB csvs, SLEAP output
 ├── preprocessed/<mouse>/<session>/                                      # output of step 1
-├── {ob,hc}_ks/<mouse>/<session>/                                        # Kilosort4 results (step 2)
+├── {ob,hc}-ks/<mouse>/<session>/                                        # Kilosort4 results (step 2)
 ├── events_temp/<mouse>/<session>/events.csv                              # output of step 5
 └── events/<mouse>/<session>/events.csv, vision_events.csv               # aligned outputs of steps 6–6a
 ```
@@ -24,7 +24,7 @@ Run the steps in order. Step 3 runs on Talapas. The others are notebooks, and ea
 |---|---|---|---|
 | 1 | `1_process_ephys.ipynb` | Reads the 40-channel `continuous.dat` (32 tetrode channels + ADC). Bandpass filters (300–6000 Hz) and applies median common-average referencing per region (ch 1–16 hippocampus, ch 17–32 olfactory bulb). Also extracts LFP, sniff, camera TTL, ITI state and reward state. | `hc_mua.bin`, `ob_mua.bin`, `lfp.npy`, `sniff.npy`, `ttl_signal.npy`, `ttl_times.npy`, `iti_state.npy`, `reward_state.npy` |
 | 1 (alt) | `1_process_ephys_rew_iti_only.ipynb` | Variant that only re-extracts the reward/ITI state channels | `reward_state.npy`, `iti_state.npy` |
-| 2 | `2_kilosort4_batch.ipynb` | Kilosort4 spike sorting of each region's MUA, using a probe map from `probe-maps/` | `{ob,hc}_ks/<mouse>/<session>/` |
+| 2 | `2_kilosort4_batch.ipynb` | Kilosort4 spike sorting of both regions' `*_mua.bin`, matching `bash-scripts/kilosort_multiregion.sh`. Skips sessions that are already sorted unless `overwrite = True`, which also replaces phy curation. | `{ob,hc}-ks/<mouse>/<session>/` |
 | 3 | `bash-scripts/sleap_batch.sh` (Talapas) | SLEAP (`sleap-nn track`) pose inference and CSV export for every `.avi`, with every tracking gap interpolated. All tracking runs on Talapas and is finished before it is merged into `events.csv`. | `<stem>.predictions.slp`, `<stem>.slp.csv` beside each video |
 | 4 | `4_get_slp.ipynb` | Final check of the finished SLEAP CSVs. Fills any NaN gaps (normally none) and updates `events.csv` for any session it changes. | Only writes if it finds gaps |
 | 5 | `5_process_events.ipynb` | Merges the Bonsai event streams (pokes, water, reward state, ITI, click, flip state, centroid, ...) into one frame-indexed table and joins the SLEAP keypoints. Sets `bonsai_ts`; `timestamp_ms` is left empty for step 6. | `events_temp/<mouse>/<session>/events.csv` |
@@ -40,7 +40,7 @@ Run the steps in order. Step 3 runs on Talapas. The others are notebooks, and ea
 | Script | Equivalent step |
 |---|---|
 | `preprocess_multiregion.sh` → `python-scripts/preprocess_multi_region.py` | 1 (CPU) |
-| `kilosort_multiregion.sh` → `python-scripts/kilosort4_batch_multi_region.py` | 2 (GPU; region inferred from filename) |
+| `kilosort_multiregion.sh` → `python-scripts/kilosort4_batch_multi_region.py` | 2 (GPU; region inferred from filename; writes `{ob,hc}_ks/`) |
 | `sleap_batch.sh` | 3 (inference and CSV export; the only SLEAP pipeline) |
 | `centroid_batch.sh`, `centroid_extract.sh` | OpenCV threshold-based centroid extraction → `<video>_centroid.csv` |
 
@@ -72,7 +72,7 @@ python -m pip install --no-deps --no-build-isolation -e .
 
 `probe-maps/` contains the Kilosort probe geometry JSONs and `make_probe.ipynb`, which generates them.
 
-`bash-scripts/python-scripts/batch_utils.py` is a separate, self-contained copy for the Talapas jobs, which don't need `cbm` installed. It is **not** identical to `cbm`: its `kilosort()` accepts raw `.bin` input and uses per-region temp files so concurrent jobs can't collide.
+`bash-scripts/python-scripts/batch_utils.py` is a separate, self-contained copy for the Talapas jobs, which don't need `cbm` installed. Its `kilosort()` matches `cbm.sorting.kilosort`, so change them together.
 
 ## Tools
 
