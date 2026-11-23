@@ -13,3 +13,7 @@ bash-scripts/logs/
 bash-scripts/ks_logs/
 bash-scripts/pp_logs/
 bash-scripts/manifests/
+
+# Editable-install metadata
+*.egg-info/
+build/
