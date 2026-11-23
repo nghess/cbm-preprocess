@@ -7,11 +7,12 @@ timestamp_ms from the ephys alignment, ...) is left untouched; the old SLEAP
 block (frame_idx + <node>_x/<node>_y) is dropped and the new one appended.
 
 Inputs per session, under {root}/bonsai/{mouse_id}/{session_id}/:
-    <stem>.slp.csv   (written by sleap_batch.sh or exploratory/x_sleap_csv.ipynb)
+    <stem>.slp.csv   (written by sleap_batch.sh on Talapas)
 
 Targets per session (each that exists is updated):
-    {root}/bonsai/{mouse_id}/{session_id}/events.csv   (from 5_process_events)
-    {root}/events/{mouse_id}/{session_id}/events.csv   (from 6_sync_events_and_ephys)
+    {root}/bonsai/{mouse_id}/{session_id}/events.csv        (older 5_process_events output)
+    {root}/events_temp/{mouse_id}/{session_id}/events.csv   (from 5_process_events)
+    {root}/events/{mouse_id}/{session_id}/events.csv        (from 6_sync_events_and_ephys)
 
 Row alignment: if the existing events.csv has a frame_idx column, new SLEAP rows
 are matched on frame_idx (exact). Otherwise falls back to the same rule as
@@ -33,7 +34,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-DEFAULT_TREES = ('bonsai', 'events')
+DEFAULT_TREES = ('bonsai', 'events_temp', 'events')
 SLEAP_GLOB = '*.slp.csv'
 COORD_RE = re.compile(r'^(.+)_(x|y)$')
 
