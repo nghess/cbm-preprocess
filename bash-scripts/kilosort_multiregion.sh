@@ -54,9 +54,9 @@ DATA_DIR=""
 EXCLUDE_PATTERN=""
 
 # python-scripts/ is self-contained: kilosort4_batch_multi_region.py and its
-# own copy of utils.py (renamed batch_utils.py) live side by side there, so
+# own copy of the shared code (batch_utils.py) live side by side there, so
 # Python's default sys.path (script's own directory) finds the import with no
-# PYTHONPATH needed. Keep that copy in sync with the repo-root utils.py by
+# PYTHONPATH needed. Keep that copy in sync with the cbm/ package by
 # hand if either changes.
 
 # --- SLURM resources ---------------------------------------------------------

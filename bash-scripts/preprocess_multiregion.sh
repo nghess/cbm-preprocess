@@ -54,9 +54,9 @@ DATA_ROOT=""
 EXCLUDE_PATTERN="106"
 
 # python-scripts/ is self-contained: preprocess_multi_region.py and its
-# own copy of utils.py (renamed batch_utils.py) live side by side there, so
+# own copy of the shared code (batch_utils.py) live side by side there, so
 # Python's default sys.path (script's own directory) finds the import with no
-# PYTHONPATH needed. Keep that copy in sync with the repo-root utils.py by
+# PYTHONPATH needed. Keep that copy in sync with the cbm/ package by
 # hand if either changes.
 
 # --- SLURM resources ---------------------------------------------------------
@@ -139,7 +139,7 @@ if [[ -z "${SLURM_ARRAY_TASK_ID:-}" ]]; then
   (( N > 0 )) || { echo "ERROR: no continuous.dat files under $OPEN_EPHYS_DIR" >&2; exit 1; }
 
   # Preview what each task will do. mouse_id/session_id mirror
-  # utils.get_ids_from_path: the Open Ephys save dir is the path component
+  # cbm.paths.get_ids_from_path: the Open Ephys save dir is the path component
   # directly under OPEN_EPHYS_DIR, named like cbmm_<mouse_id>_<date>_<session_id>.
   TODO=0
   while IFS= read -r v; do
@@ -254,7 +254,7 @@ if [[ ! -r "$DATA_PATH" ]]; then
   exit 1
 fi
 
-# mouse_id/session_id mirror utils.get_ids_from_path: the Open Ephys save dir
+# mouse_id/session_id mirror cbm.paths.get_ids_from_path: the Open Ephys save dir
 # is the path component directly under OPEN_EPHYS_DIR, named like
 # cbmm_<mouse_id>_<date>_<session_id>.
 rel="${DATA_PATH#"$OPEN_EPHYS_DIR"/}"

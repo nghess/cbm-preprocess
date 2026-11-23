@@ -27,8 +27,8 @@ Run the notebooks in order. Each one loops over every session it finds.
 | 3 | `3_sleap_batch.py` | SLEAP (`sleap-nn track`) pose inference on every `.avi` (run in the `sldata` conda env) | `.slp` files beside each video |
 | 4 | `4_get_slp.ipynb` | Exports `.slp` predictions to CSV (nodes: nose, centroid, tailbase) | `<mouse>_<session>_slp.csv` |
 | 5 | `5_process_events.ipynb` | Merges the Bonsai event streams (pokes, water, reward state, ITI, click, flip state, centroid, ...) into one frame-indexed table and joins the SLEAP keypoints. Sets `bonsai_ts`; `timestamp_ms` is left empty for step 6. | `events/<mouse>/<session>/events.csv` |
-| 6 | `6_sync_events_and_ephys.ipynb` | Aligns Bonsai time to Open Ephys time with `align_session` (`utils.py`). It fits a robust affine model (Theil-Sen offset + drift, with iterative outlier rejection) to matched reward/ITI transitions across the whole session, fills in `timestamp_ms`, flags sessions that fail QC thresholds, and writes diagnostic plots. | updated `events.csv`, `qc_plots/alignment/` |
-| 6a | `6a_sync_vision_stimuli.ipynb` | `cbm-vision` / `cbm-multisensory` only. Detects from the video when each visual stimulus is on screen, computes head direction and a 240° field of view from the SLEAP keypoints, and marks stimulus onsets and the first frame the animal encounters each stimulus. Code is in `utils_vision.py`. | `events/<mouse>/<session>/vision_events.csv` |
+| 6 | `6_sync_events_and_ephys.ipynb` | Aligns Bonsai time to Open Ephys time with `align_session` (`cbm/alignment.py`). It fits a robust affine model (Theil-Sen offset + drift, with iterative outlier rejection) to matched reward/ITI transitions across the whole session, fills in `timestamp_ms`, flags sessions that fail QC thresholds, and writes diagnostic plots. | updated `events.csv`, `qc_plots/alignment/` |
+| 6a | `6a_sync_vision_stimuli.ipynb` | `cbm-vision` / `cbm-multisensory` only. Detects from the video when each visual stimulus is on screen, computes head direction and a 240° field of view from the SLEAP keypoints, and marks stimulus onsets and the first frame the animal encounters each stimulus. Code is in `cbm/vision.py`. | `events/<mouse>/<session>/vision_events.csv` |
 
 `vision_events.csv` has one row per frame, keyed by `frame_idx`. Join it to `events.csv` to get `timestamp_ms`. The column definitions are in the first cell of `6a_sync_vision_stimuli.ipynb`.
 
@@ -52,12 +52,26 @@ Conda paths, resource requests and concurrency limits are set in the `CONFIGURAT
 
 ## Shared code
 
-- **`utils.py`** holds the main helpers. They cover path discovery and filtering (`get_file_paths`, `filter_paths`, `get_ids_from_path`), ephys loading and TTL handling, Bonsai event merging (`process_events`), timestamp alignment (`load_reward_iti_bool`, `align_session`, `plot_alignment_overlay`), and the Kilosort4 wrapper (`kilosort`).
-- **`utils_vision.py`** has the head-direction, field-of-view and stimulus-detection code used by step 6a.
-- **`utils_behavior.py`** is a lightweight subset of `utils.py` for behavior-only work.
-- **`probe-maps/`** contains the Kilosort probe geometry JSONs and `make_probe.ipynb`, which generates them.
+Shared functions live in the `cbm/` package. Import from the module you need, for example `from cbm.paths import get_file_paths`.
 
-`tools/` and `bash-scripts/python-scripts/` keep their own copies of the utilities (`utils.py` and `batch_utils.py`). These can drift from the top-level `utils.py`.
+| Module | Contents |
+|---|---|
+| `cbm.paths` | Path discovery and filtering (`get_file_paths`, `filter_paths`, `get_ids_from_path`) |
+| `cbm.ephys` | Ephys loading, outlier clipping and TTL handling |
+| `cbm.alignment` | Timestamp conversion and Bonsai-to-Open Ephys alignment (`load_reward_iti_bool`, `align_session`, `plot_alignment_overlay`) |
+| `cbm.events` | Bonsai event merging (`process_events`) and speed, direction and drinking columns |
+| `cbm.sorting` | Kilosort4 wrapper (`kilosort`). The only module that imports `torch` and `kilosort` |
+| `cbm.vision` | Head direction, field of view and stimulus detection for step 6a |
+
+Install the package once in each conda env that runs these notebooks (on the workstation, `sldata` and `kilosort4`). It's an editable install, so code changes apply immediately:
+
+```bash
+python -m pip install --no-deps --no-build-isolation -e .
+```
+
+`probe-maps/` contains the Kilosort probe geometry JSONs and `make_probe.ipynb`, which generates them.
+
+`bash-scripts/python-scripts/batch_utils.py` is a separate, self-contained copy for the Talapas jobs, which don't need `cbm` installed. It is **not** identical to `cbm`: its `kilosort()` accepts raw `.bin` input and uses per-region temp files so concurrent jobs can't collide.
 
 ## Tools
 

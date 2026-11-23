@@ -1,4 +1,6 @@
-from utils import *
+import numpy as np
+
+from cbm.paths import get_file_paths
 import subprocess
 import os
 from pathlib import Path
