@@ -3,3 +3,13 @@
 /quality-control/
 /align_dev/
 *.pyc
+
+# Machine-local settings
+.claude/settings.local.json
+
+# Generated outputs
+qc_plots/
+bash-scripts/logs/
+bash-scripts/ks_logs/
+bash-scripts/pp_logs/
+bash-scripts/manifests/
