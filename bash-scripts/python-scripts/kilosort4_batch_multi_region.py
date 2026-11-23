@@ -7,9 +7,12 @@ calls this once per file as a SLURM array task (one node per file, brain area
 inferred from the filename, no manual brain_area edits).
 
 Usage:
-    python kilosort4_batch_multi_region.py /path/to/ob_mua.npy
-    python kilosort4_batch_multi_region.py /path/to/hc_mua.npy
+    python kilosort4_batch_multi_region.py /path/to/ob_mua.bin --data-dir /scratch/smearlab/cbm-vision
+    python kilosort4_batch_multi_region.py /path/to/hc_mua.bin --data-dir /scratch/smearlab/cbm-vision
+
+Results are written to <data-dir>/{ob,hc}_ks/<mouse>/<session>/.
 """
+import argparse
 import sys
 import os
 from pathlib import Path
@@ -18,9 +21,6 @@ from batch_utils import get_savedirs, kilosort, reset_dat_path_in_params
 # =============================================================================
 # CONFIGURATION -- edit this block only
 # =============================================================================
-
-root_path = '/scratch/smearlab'
-experiment = 'cbm-odor'
 
 probe = '/home/nhess/smearlab/probe-maps/4_tetrode_1region_2x2_20um_200umsep.json'
 
@@ -40,14 +40,24 @@ OVERWRITE = os.environ.get('KS_OVERWRITE', '0') == '1'
 
 # =============================================================================
 
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('data_path', type=Path, help='ob_mua.bin or hc_mua.bin file to sort')
+    parser.add_argument('--data-dir', required=True, type=Path,
+                        help='experiment directory (e.g. /scratch/smearlab/cbm-vision); '
+                             'results go to <data-dir>/{ob,hc}_ks/. No default -- must be given.')
+    return parser.parse_args()
+
+
 def main():
-    data_path = Path(sys.argv[1])
+    args = parse_args()
+    data_path = args.data_path
     brain_area = data_path.stem.split('_')[0]
     if brain_area not in ('ob', 'hc'):
         sys.exit(f"could not infer brain_area ('ob'/'hc') from filename: {data_path.name!r}")
 
-    save_path = f"{root_path}/{experiment}/{brain_area}_ks/"
-    results_path = Path(save_path) / get_savedirs(data_path)
+    save_path = args.data_dir / f"{brain_area}_ks"
+    results_path = save_path / get_savedirs(data_path)
 
     if (results_path / 'spike_times.npy').exists() and not OVERWRITE:
         print(f"Already sorted, skipping: {results_path}")

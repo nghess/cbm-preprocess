@@ -10,8 +10,22 @@
 # array with one task per video, throttled to MAX_CONCURRENT at a time.
 #
 #   Usage:
-#     bash sleap_batch_infer.sh --dry-run   # build manifest, print plan, exit
-#     bash sleap_batch_infer.sh             # build manifest + submit array
+#     bash sleap_batch.sh --data /path/to/videos --dry-run   # build manifest, print plan, exit
+#     bash sleap_batch.sh --data /path/to/videos             # build manifest + submit array
+#
+#     bash sleap_batch.sh --model /path/to/model --data /path/to/videos
+#     bash sleap_batch.sh -m /path/to/model -d /path/to/videos --dry-run
+#
+#   Options:
+#     -d, --data DIR     root searched recursively for .avi (required;
+#                        -v/--videos is accepted as an alias)
+#     -m, --model DIR    trained model directory   (default: MODEL_DIR)
+#         --overwrite [true|false]
+#                        re-run inference and rebuild CSVs even if outputs
+#                        exist; bare flag = true (default: OVERWRITE and
+#                        OVERWRITE_CSV)
+#         --dry-run      build manifest, print plan, exit
+#     -h, --help         show this help
 #
 #   Monitor:
 #     squeue -u $USER
@@ -44,7 +58,8 @@ set -euo pipefail
 
 # Root directory searched recursively for .avi files, at any depth. One .avi
 # per session subdirectory is the expected layout, but nothing depends on that.
-VIDEO_ROOT="/scratch/smearlab/cbm-odor"
+# Required: set with -d/--data on the command line.
+VIDEO_ROOT=""
 
 # Optional grep -E pattern; any manifest path matching it is dropped. Useful
 # for skipping calibration clips, a scratch folder, one bad session, etc.
@@ -75,7 +90,7 @@ ACCOUNT="smearlab"
 PARTITION="gpu"                # gpu = 1 day max; gpulong = 14 day max
 CONSTRAINT="gpu-10gb"          # MiG slice size; inference is not GPU-mem bound
 CPUS=4
-MEM="64G"                      # CPU RAM. sleap-nn 0.3.x accumulates predictions
+MEM="96G"                      # CPU RAM. sleap-nn 0.3.x accumulates predictions
                                # in memory and writes once at the end, so peak
                                # RSS scales with video length. A ~28 GB peak was
                                # observed OOM-killing tasks at 32G.
@@ -122,6 +137,46 @@ EXTRA_ARGS=()
 
 if [[ -z "${SLURM_ARRAY_TASK_ID:-}" ]]; then
 
+  # --- Command-line arguments (override the CONFIGURATION defaults) ------------
+  DRY_RUN=0
+  while (( $# )); do
+    case "$1" in
+      -m|--model)    MODEL_DIR="${2:?$1 requires a directory}"; shift 2 ;;
+      --model=*)     MODEL_DIR="${1#*=}"; shift ;;
+      -d|--data|-v|--videos)
+                     VIDEO_ROOT="${2:?$1 requires a directory}"; shift 2 ;;
+      --data=*|--videos=*)
+                     VIDEO_ROOT="${1#*=}"; shift ;;
+      --overwrite|--overwrite=*)
+        # Bare flag = true; also accepts "--overwrite false" / "--overwrite=false".
+        # Sets both OVERWRITE and OVERWRITE_CSV so a re-run never leaves a CSV
+        # that was built from the old predictions.
+        if [[ "$1" == *=* ]]; then val="${1#*=}"; shift
+        elif [[ "${2:-}" =~ ^(true|false|1|0)$ ]]; then val="$2"; shift 2
+        else val=true; shift; fi
+        case "${val,,}" in
+          true|1)  OVERWRITE=1; OVERWRITE_CSV=1 ;;
+          false|0) OVERWRITE=0; OVERWRITE_CSV=0 ;;
+          *)       echo "ERROR: --overwrite expects true or false, got: $val" >&2; exit 1 ;;
+        esac ;;
+      --dry-run)     DRY_RUN=1; shift ;;
+      -h|--help)    sed -n '2,/^# =====*$/p' "$0" | sed 's/^# \{0,1\}//' | head -n -1; exit 0 ;;
+      *)             echo "ERROR: unknown argument: $1 (try --help)" >&2; exit 1 ;;
+    esac
+  done
+
+  if [[ -z "$VIDEO_ROOT" ]]; then
+    echo "ERROR: no data directory given. There is no built-in default, so pass the" >&2
+    echo "       directory to search (recursively) for .avi files with -d/--data, e.g." >&2
+    echo "         bash $(basename "$0") --data /scratch/smearlab/cbm-odor --dry-run" >&2
+    exit 1
+  fi
+
+  # Make both absolute now: the script cd's before submitting, and the worker
+  # tasks receive MODEL_DIR through the environment.
+  [[ -d "$MODEL_DIR" ]]  && MODEL_DIR="$(readlink -f "$MODEL_DIR")"
+  [[ -d "$VIDEO_ROOT" ]] && VIDEO_ROOT="$(readlink -f "$VIDEO_ROOT")"
+
   SCRIPT_PATH="$(readlink -f "$0")"
   SCRIPT_DIR="$(dirname "$SCRIPT_PATH")"
   mkdir -p "$SCRIPT_DIR/logs" "$SCRIPT_DIR/manifests"
@@ -140,7 +195,7 @@ if [[ -z "${SLURM_ARRAY_TASK_ID:-}" ]]; then
   # Recursive discovery. -L follows symlinked session directories; drop it if
   # you have symlink loops. Sorted so array index -> video is stable.
   if [[ -n "$EXCLUDE_PATTERN" ]]; then
-    find -L "$VIDEO_ROOT" -type f -name '*.avi' | grep -Ev "$EXCLUDE_PATTERN" | sort > "$MANIFEST"
+    find -L "$VIDEO_ROOT" -type f -name '*.avi' | { grep -Ev "$EXCLUDE_PATTERN" || true; } | sort > "$MANIFEST"
   else
     find -L "$VIDEO_ROOT" -type f -name '*.avi' | sort > "$MANIFEST"
   fi
@@ -190,8 +245,9 @@ if [[ -z "${SLURM_ARRAY_TASK_ID:-}" ]]; then
   echo "Inference: $TODO_INFER to run (OVERWRITE=$OVERWRITE)"
   echo "CSV      : $TODO_CSV to write (EXPORT_CSV=$EXPORT_CSV, OVERWRITE_CSV=$OVERWRITE_CSV)"
   echo "Mode     : $RUN_MODE"
+  echo "Videos   : root $VIDEO_ROOT"
   echo "Model    : $MODEL_DIR"
-  echo "Command  : sleap-nn $INFER_CMD  ($("$UV_TOOL_BIN/sleap-nn" --version 2>&1 | head -1))"
+  echo "Command : sleap-nn $INFER_CMD  ($("$UV_TOOL_BIN/sleap-nn" --version 2>&1 | head -1))"
   echo "Resources: $RUN_PARTITION, ${CPUS} cpus, $RUN_MEM, $RUN_WALLTIME"
   echo "Array    : 0-$((N - 1))%${MAX_CONCURRENT}"
 
@@ -201,7 +257,7 @@ if [[ -z "${SLURM_ARRAY_TASK_ID:-}" ]]; then
     exit 0
   fi
 
-  if [[ "${1:-}" == "--dry-run" ]]; then
+  if (( DRY_RUN )); then
     echo
     echo "Discovered videos (index, what each task would do):"
     i=0
@@ -245,7 +301,7 @@ if [[ -z "${SLURM_ARRAY_TASK_ID:-}" ]]; then
          --output="logs/sleap_%A_%a.out" \
          --error="logs/sleap_%A_%a.err" \
          --requeue \
-         --export=ALL,SLEAP_MANIFEST="$MANIFEST" \
+         --export=ALL,SLEAP_MANIFEST="$MANIFEST",SLEAP_MODEL_DIR="$MODEL_DIR",SLEAP_OVERWRITE="$OVERWRITE",SLEAP_OVERWRITE_CSV="$OVERWRITE_CSV" \
          "$SCRIPT_PATH"
   exit 0
 fi
@@ -255,6 +311,9 @@ fi
 # =============================================================================
 
 MANIFEST="${SLEAP_MANIFEST:?SLEAP_MANIFEST unset; run this script directly, do not sbatch it}"
+MODEL_DIR="${SLEAP_MODEL_DIR:-$MODEL_DIR}"   # dispatcher's --model choice, if any
+OVERWRITE="${SLEAP_OVERWRITE:-$OVERWRITE}"                  # dispatcher's --overwrite choice
+OVERWRITE_CSV="${SLEAP_OVERWRITE_CSV:-$OVERWRITE_CSV}"
 VIDEO=$(sed -n "$((SLURM_ARRAY_TASK_ID + 1))p" "$MANIFEST")
 [[ -n "$VIDEO" ]] || { echo "ERROR: no manifest line for index $SLURM_ARRAY_TASK_ID" >&2; exit 1; }
 

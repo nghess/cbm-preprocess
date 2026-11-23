@@ -1,13 +1,18 @@
 #!/bin/bash
 # =============================================================================
-# centroid_batch.sh
+# centroid_extract.sh
 #
 # Batch OpenCV centroid extraction over a directory tree of .avi files on
 # Talapas. Self-submitting: run once from a login node and it builds a
 # manifest, then resubmits itself as a job array with one task per video.
 #
-#   bash centroid_batch.sh --dry-run   # build manifest, print plan, exit
-#   bash centroid_batch.sh             # build manifest + submit array
+#   bash centroid_extract.sh --data /path/to/videos --dry-run   # build manifest, print plan, exit
+#   bash centroid_extract.sh --data /path/to/videos             # build manifest + submit array
+#
+#   Options:
+#     -d, --data DIR   root searched recursively for .avi files (required)
+#         --dry-run    build manifest, print plan, exit
+#     -h, --help       show this help
 #
 #   squeue -u $USER
 #   sacct -j <ARRAY_JOB_ID> --format=JobID,State,Elapsed,MaxRSS,ExitCode
@@ -23,7 +28,7 @@ set -euo pipefail
 # CONFIGURATION -- edit this block only
 # =============================================================================
 
-VIDEO_ROOT="/scratch/smearlab/cbm-odor"
+VIDEO_ROOT=""                  # required: set with -d/--data on the command line
 CSV_SUFFIX="_centroid.csv"     # written as <video_stem>_centroid.csv beside the .avi
 OVERWRITE=0                    # 1 = rebuild CSVs that already exist
 
@@ -53,6 +58,25 @@ MAX_CONCURRENT=32
 
 if [[ -z "${SLURM_ARRAY_TASK_ID:-}" ]]; then
 
+  DRY_RUN=0
+  while (( $# )); do
+    case "$1" in
+      -d|--data)  VIDEO_ROOT="${2:?$1 requires a directory}"; shift 2 ;;
+      --data=*)   VIDEO_ROOT="${1#*=}"; shift ;;
+      --dry-run)  DRY_RUN=1; shift ;;
+      -h|--help)  sed -n '2,/^# =====*$/p' "$0" | sed 's/^# \{0,1\}//' | head -n -1; exit 0 ;;
+      *)          echo "ERROR: unknown argument: $1 (try --help)" >&2; exit 1 ;;
+    esac
+  done
+
+  if [[ -z "$VIDEO_ROOT" ]]; then
+    echo "ERROR: no data directory given. There is no built-in default, so pass the" >&2
+    echo "       directory to search (recursively) for .avi files with -d/--data, e.g." >&2
+    echo "         bash $(basename "$0") --data /scratch/smearlab/cbm-odor --dry-run" >&2
+    exit 1
+  fi
+  [[ -d "$VIDEO_ROOT" ]] && VIDEO_ROOT="$(readlink -f "$VIDEO_ROOT")"
+
   SCRIPT_PATH="$(readlink -f "$0")"
   SCRIPT_DIR="$(dirname "$SCRIPT_PATH")"
   mkdir -p "$SCRIPT_DIR/logs" "$SCRIPT_DIR/manifests"
@@ -81,7 +105,7 @@ if [[ -z "${SLURM_ARRAY_TASK_ID:-}" ]]; then
     exit 0
   fi
 
-  if [[ "${1:-}" == "--dry-run" ]]; then
+  if (( DRY_RUN )); then
     echo; echo "Discovered videos:"
     i=0
     while IFS= read -r v; do

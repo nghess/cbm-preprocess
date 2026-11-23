@@ -13,8 +13,15 @@
 # to MAX_CONCURRENT at a time.
 #
 #   Usage:
-#     bash kilosort_multiregion.sh --dry-run   # build manifest, print plan, exit
-#     bash kilosort_multiregion.sh             # build manifest + submit array
+#     bash kilosort_multiregion.sh --data /scratch/smearlab/cbm-vision --dry-run   # print plan, exit
+#     bash kilosort_multiregion.sh --data /scratch/smearlab/cbm-vision             # submit array
+#
+#   Options:
+#     -d, --data DIR   experiment directory (required). Searched recursively
+#                      for ob_mua.bin / hc_mua.bin; sorted results are written
+#                      to DIR/{ob,hc}_ks/<mouse>/<session>/
+#         --dry-run    build manifest, print plan, exit
+#     -h, --help       show this help
 #
 #   Monitor:
 #     squeue -u $USER
@@ -38,11 +45,12 @@ set -euo pipefail
 # =============================================================================
 
 # Searched recursively for ob_mua.bin / hc_mua.bin files, at any depth.
-DATA_ROOT="/scratch/smearlab"
-EXPERIMENT="cbm-odor"
+# Experiment directory, e.g. /scratch/smearlab/cbm-vision. Required: set with
+# -d/--data on the command line.
+DATA_DIR=""
 
 # Optional grep -E pattern; any manifest path matching it is dropped.
-# Leave empty to keep everything found under DATA_ROOT/EXPERIMENT.
+# Leave empty to keep everything found under DATA_DIR.
 EXCLUDE_PATTERN=""
 
 # python-scripts/ is self-contained: kilosort4_batch_multi_region.py and its
@@ -73,6 +81,27 @@ OVERWRITE=0            # 1 = re-sort files that already have spike_times.npy
 
 if [[ -z "${SLURM_ARRAY_TASK_ID:-}" ]]; then
 
+  DRY_RUN=0
+  while (( $# )); do
+    case "$1" in
+      -d|--data)  DATA_DIR="${2:?$1 requires a directory}"; shift 2 ;;
+      --data=*)   DATA_DIR="${1#*=}"; shift ;;
+      --dry-run)  DRY_RUN=1; shift ;;
+      -h|--help)  sed -n '2,/^# =====*$/p' "$0" | sed 's/^# \{0,1\}//' | head -n -1; exit 0 ;;
+      *)          echo "ERROR: unknown argument: $1 (try --help)" >&2; exit 1 ;;
+    esac
+  done
+
+  if [[ -z "$DATA_DIR" ]]; then
+    echo "ERROR: no data directory given. There is no built-in default, so pass the" >&2
+    echo "       experiment directory with -d/--data. It is searched recursively for" >&2
+    echo "       ob_mua.bin / hc_mua.bin, and results go to DIR/{ob,hc}_ks/. e.g." >&2
+    echo "         bash $(basename "$0") --data /scratch/smearlab/cbm-vision --dry-run" >&2
+    exit 1
+  fi
+  # Absolute, because the worker receives it through the environment.
+  [[ -d "$DATA_DIR" ]] && DATA_DIR="$(readlink -f "$DATA_DIR")"
+
   SCRIPT_PATH="$(readlink -f "$0")"
   SCRIPT_DIR="$(dirname "$SCRIPT_PATH")"
   mkdir -p "$SCRIPT_DIR/ks_logs" "$SCRIPT_DIR/manifests"
@@ -80,8 +109,8 @@ if [[ -z "${SLURM_ARRAY_TASK_ID:-}" ]]; then
   MANIFEST="$SCRIPT_DIR/manifests/mua_$(date +%Y%m%d_%H%M%S).txt"
 
   # Preflight: fail here rather than after waiting in the queue.
-  [[ -d "$DATA_ROOT/$EXPERIMENT" ]] || {
-    echo "ERROR: not found: $DATA_ROOT/$EXPERIMENT" >&2; exit 1;
+  [[ -d "$DATA_DIR" ]] || {
+    echo "ERROR: not found: $DATA_DIR" >&2; exit 1;
   }
   [[ -f "$SCRIPT_DIR/python-scripts/batch_utils.py" ]] || {
     echo "ERROR: batch_utils.py not found under $SCRIPT_DIR/python-scripts/" >&2
@@ -92,14 +121,14 @@ if [[ -z "${SLURM_ARRAY_TASK_ID:-}" ]]; then
   # session directories; drop it if you have symlink loops. Sorted so array
   # index -> file is stable.
   if [[ -n "$EXCLUDE_PATTERN" ]]; then
-    find -L "$DATA_ROOT/$EXPERIMENT" -type f \( -name 'ob_mua.bin' -o -name 'hc_mua.bin' \) \
-      | grep -Ev "$EXCLUDE_PATTERN" | sort > "$MANIFEST"
+    find -L "$DATA_DIR" -type f \( -name 'ob_mua.bin' -o -name 'hc_mua.bin' \) \
+      | { grep -Ev "$EXCLUDE_PATTERN" || true; } | sort > "$MANIFEST"
   else
-    find -L "$DATA_ROOT/$EXPERIMENT" -type f \( -name 'ob_mua.bin' -o -name 'hc_mua.bin' \) \
+    find -L "$DATA_DIR" -type f \( -name 'ob_mua.bin' -o -name 'hc_mua.bin' \) \
       | sort > "$MANIFEST"
   fi
   N=$(wc -l < "$MANIFEST")
-  (( N > 0 )) || { echo "ERROR: no ob_mua.bin/hc_mua.bin files under $DATA_ROOT/$EXPERIMENT" >&2; exit 1; }
+  (( N > 0 )) || { echo "ERROR: no ob_mua.bin/hc_mua.bin files under $DATA_DIR" >&2; exit 1; }
 
   # Preview what each task will do, using the same results-path convention as
   # the Python worker (get_savedirs: the file's two parent dirs, e.g. 7001/o1).
@@ -110,7 +139,7 @@ if [[ -z "${SLURM_ARRAY_TASK_ID:-}" ]]; then
     session_dir="$(dirname "$v")"
     mouse_dir="$(dirname "$session_dir")"
     savedirs="$(basename "$mouse_dir")/$(basename "$session_dir")"
-    results_path="$DATA_ROOT/$EXPERIMENT/${brain_area}_ks/$savedirs"
+    results_path="$DATA_DIR/${brain_area}_ks/$savedirs"
     [[ -s "$results_path/spike_times.npy" && "$OVERWRITE" != "1" ]] || TODO=$((TODO + 1))
   done < "$MANIFEST"
 
@@ -126,7 +155,7 @@ if [[ -z "${SLURM_ARRAY_TASK_ID:-}" ]]; then
     exit 0
   fi
 
-  if [[ "${1:-}" == "--dry-run" ]]; then
+  if (( DRY_RUN )); then
     echo
     echo "Discovered files (index, brain area, what each task would do):"
     i=0
@@ -136,7 +165,7 @@ if [[ -z "${SLURM_ARRAY_TASK_ID:-}" ]]; then
       session_dir="$(dirname "$v")"
       mouse_dir="$(dirname "$session_dir")"
       savedirs="$(basename "$mouse_dir")/$(basename "$session_dir")"
-      results_path="$DATA_ROOT/$EXPERIMENT/${brain_area}_ks/$savedirs"
+      results_path="$DATA_DIR/${brain_area}_ks/$savedirs"
       want="sort"
       [[ -s "$results_path/spike_times.npy" && "$OVERWRITE" != "1" ]] && want="skip"
       printf '  %4d  %-4s %-6s %s\n' "$i" "$brain_area" "$want" "$v"
@@ -168,7 +197,7 @@ if [[ -z "${SLURM_ARRAY_TASK_ID:-}" ]]; then
          --output="ks_logs/kilosort_%A_%a.out" \
          --error="ks_logs/kilosort_%A_%a.err" \
          --requeue \
-         --export=ALL,KS_MANIFEST="$MANIFEST",KS_OVERWRITE="$OVERWRITE",KS_SCRIPT_DIR="$SCRIPT_DIR" \
+         --export=ALL,KS_MANIFEST="$MANIFEST",KS_OVERWRITE="$OVERWRITE",KS_SCRIPT_DIR="$SCRIPT_DIR",KS_DATA_DIR="$DATA_DIR" \
          "$SCRIPT_PATH"
   exit 0
 fi
@@ -188,6 +217,7 @@ DATA_PATH=$(sed -n "$((SLURM_ARRAY_TASK_ID + 1))p" "$MANIFEST")
 # The dispatcher above computes SCRIPT_DIR correctly (it runs directly, never
 # staged) and hands it down through --export instead.
 SCRIPT_DIR="${KS_SCRIPT_DIR:?KS_SCRIPT_DIR unset; run this script directly, do not sbatch it}"
+DATA_DIR="${KS_DATA_DIR:?KS_DATA_DIR unset; run this script directly, do not sbatch it}"
 
 echo "=========================================================="
 echo "Array task : ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}"
@@ -201,26 +231,26 @@ echo "=========================================================="
 # Storage that mounts on the login nodes does not always mount on the compute
 # nodes. Check here so the failure is one obvious line instead of a cryptic
 # error deep inside kilosort.
-DATA_DIR="$(dirname "$DATA_PATH")"
-if [[ ! -d "$DATA_DIR" ]]; then
-  echo "ERROR: directory not visible from $(hostname): $DATA_DIR" >&2
+FILE_DIR="$(dirname "$DATA_PATH")"
+if [[ ! -d "$FILE_DIR" ]]; then
+  echo "ERROR: directory not visible from $(hostname): $FILE_DIR" >&2
   exit 1
 fi
 if [[ ! -r "$DATA_PATH" ]]; then
   echo "ERROR: file not readable from $(hostname): $DATA_PATH" >&2
   exit 1
 fi
-if ! touch "$DATA_DIR/.ks_write_test.$$" 2>/dev/null; then
-  echo "ERROR: cannot write to $DATA_DIR from $(hostname)" >&2
+if ! touch "$FILE_DIR/.ks_write_test.$$" 2>/dev/null; then
+  echo "ERROR: cannot write to $FILE_DIR from $(hostname)" >&2
   exit 1
 fi
-rm -f "$DATA_DIR/.ks_write_test.$$"
+rm -f "$FILE_DIR/.ks_write_test.$$"
 
 module load cuda/11.8.0
 module load miniconda3
 eval "$(conda shell.bash hook)"
 conda activate /home/nhess/miniconda3/envs/kilosort
 
-python "$SCRIPT_DIR/python-scripts/kilosort4_batch_multi_region.py" "$DATA_PATH"
+python "$SCRIPT_DIR/python-scripts/kilosort4_batch_multi_region.py" "$DATA_PATH" --data-dir "$DATA_DIR"
 
 echo "Finished   : $(date -Is)"

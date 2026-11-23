@@ -8,8 +8,11 @@ a Talapas node via bash-scripts/process_ephys_multiregion.sh, which calls
 this once per continuous.dat as a SLURM array task.
 
 Usage:
-    python process_ephys_multi_region.py /path/to/continuous.dat
+    python preprocess_multi_region.py /path/to/continuous.dat --data-dir /scratch/smearlab/cbm-vision
+
+Results are written to <data-dir>/preprocessed/<mouse>/<session>/.
 """
+import argparse
 import sys
 from pathlib import Path
 import numpy as np
@@ -21,9 +24,6 @@ import os
 # =============================================================================
 # CONFIGURATION -- edit this block only
 # =============================================================================
-
-DATA_ROOT = '/scratch/smearlab/cbm-odor'
-SAVE_DIR = f"{DATA_ROOT}/preprocessed"
 
 GAIN = 0.1949999928474426
 TRODE_CH = 32       # number of tetrode channels
@@ -56,13 +56,23 @@ def find_sync_messages(continuous_dat_path: Path, max_levels: int = 6) -> Path:
     raise FileNotFoundError(f"no sync_messages.txt found above {continuous_dat_path}")
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('data_path', type=Path, help='continuous.dat file to preprocess')
+    parser.add_argument('--data-dir', required=True, type=Path,
+                        help='experiment directory (e.g. /scratch/smearlab/cbm-vision); '
+                             'results go to <data-dir>/preprocessed/. No default -- must be given.')
+    return parser.parse_args()
+
+
 def main():
-    data_path = Path(sys.argv[1])
+    args = parse_args()
+    data_path = args.data_path
 
     session_ids, mouse_ids = get_ids_from_path([data_path], part=-7)
     mouse_id, session_id = mouse_ids[0], session_ids[0]
 
-    preprocessed_dir = Path(SAVE_DIR) / mouse_id / session_id
+    preprocessed_dir = args.data_dir / 'preprocessed' / mouse_id / session_id
     preprocessed_dir.mkdir(parents=True, exist_ok=True)
 
     if (preprocessed_dir / 'sync_messages.txt').exists() and not OVERWRITE:

@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-BONSAI_DIR = Path('e:/cbm-odor/bonsai')
+BONSAI_DIR = Path('e:/cbm-vision/bonsai')
 
 
 def fix_trial_numbers(iti):
