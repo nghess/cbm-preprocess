@@ -1,4 +1,6 @@
-# clickbait-preprocess
+# cbm-preprocess
+
+(Renamed from `clickbait-preprocess` on Dec 3, 2026; the GitHub repo was renamed too, and the old URL redirects.)
 
 Preprocessing pipeline for the Smear Lab "clickbait" / `cbm-*` behavioral electrophysiology experiments (`cbm-odor`, `cbm-vision`, `cbm-multisensory`, and the older `clickbait-odor-alpha`). It takes raw Open Ephys recordings, Bonsai event logs and behavior video, and produces spike-sorted units, pose tracking, and per-frame `events.csv` files aligned to ephys time.
 
